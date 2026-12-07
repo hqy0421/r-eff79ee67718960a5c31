@@ -68,6 +68,8 @@ class Studio:
         file.add_command(label="Open project…", command=self.open_project)
         file.add_command(label="Open Relay Sans sample", command=self.open_sample)
         file.add_separator()
+        file.add_command(label="Import composite from project…", command=self.open_import)
+        file.add_separator()
         file.add_command(label="Save project", command=self.save_project, accelerator="Ctrl+S")
         file.add_command(label="Save project as…", command=self.save_as)
         file.add_command(label="Export specimen SVG…", command=self.export_svg)
@@ -85,6 +87,8 @@ class Studio:
         ttk.Button(header, text="Export SVG…", command=self.export_svg).pack(side="right")
         ttk.Button(header, text="Save", command=self.save_project).pack(side="right", padx=5)
         ttk.Button(header, text="Press room", command=lambda: open_room(self)).pack(side="right")
+        ttk.Button(header, text="Import composite…", command=self.open_import).pack(side="right",
+                                                                                  padx=(0, 5))
         panes = ttk.Panedwindow(root, orient="horizontal")
         panes.pack(fill="both", expand=True, padx=12)
         edit = ttk.Frame(panes, padding=5)
@@ -602,6 +606,42 @@ class Studio:
         path = filedialog.askopenfilename(filetypes=[("GlyphSplice project", "*.json"), ("All files", "*")])
         if path:
             self._open(Path(path))
+
+    def open_import(self):
+        from .importer import open_importer
+        return open_importer(self)
+
+    def import_composite(self, source, root, decisions=None):
+        """Scripted entry to the same staged import the wizard uses.
+
+        ``source`` is a GlyphSplice project path or a loaded ``Project``;
+        ``decisions`` maps colliding keys to ``Choice``/tokens/new names.
+        Returns the committed :class:`~glyphsplice.design.importing.ImportReport`
+        or raises ``ImportRejected`` with the layered report (draft untouched).
+        """
+
+        from glyphsplice.design.importing import as_project, import_composite as run_import
+        source_project = as_project(source)
+        outcome = run_import(self.project, source_project, root, decisions)
+        self.after_import(outcome, source_project)
+        return outcome
+
+    def after_import(self, outcome, source=None):
+        """Refresh every glyph picker after an additive composite import."""
+
+        keys = tuple(self.project.glyphs)
+        for box in (self.glyph_box, self.left_box, self.right_box, self.child_box):
+            box.configure(values=keys)
+        self.glyph_key.set(outcome.root_key)
+        if self.master_key.get() not in self.project.masters:
+            self.master_key.set(self.project.masters[0])
+        self.select_glyph()
+        self.dirty = True
+        self.refresh_all()
+        source_name = getattr(source, "name", None) or "partner project"
+        self.status.set(
+            f"Imported {outcome.root_key} from {source_name} · "
+            f"{len(outcome.added)} new glyph(s); colliding originals keep their own outlines.")
 
     def save_as(self):
         path = filedialog.asksaveasfilename(defaultextension=".json",
